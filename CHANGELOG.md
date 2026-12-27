@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.2] - 2026-12-27
+
+### Build System
+
+- **deps-dev:** bump the npm group with 2 updates ([6c8f087](https://github.com/versatiles-org/node-versatiles-google-cloud/commit/6c8f0875d7ce5368b15c37df508f600682d99740))
+- **deps-dev:** bump cross-spawn from 7.0.6 to 7.1.2 ([4e13afb](https://github.com/versatiles-org/node-versatiles-google-cloud/commit/4e13afb62c6807b20f640e31dff40f98faa6b4b6))
+
+### Chores
+
+- update dependencies to latest versions ([2f1d57c](https://github.com/versatiles-org/node-versatiles-google-cloud/commit/2f1d57c399e1c70658129835b11846d6e203c786))
+
 ## [2.3.1] - 2026-11-26
 
 ### Documentation
