@@ -1,14 +1,17 @@
 import type { MockedResponse } from '../responder.mock.js';
 import type { Response } from 'express';
 import { createHash } from 'crypto';
-import { Container } from '@versatiles/container';
+import { Container, IndexCache } from '@versatiles/container';
+import type { Reader as VersatilesReader } from '@versatiles/container';
 import { defaultHeader, errorHeader } from '../response_headers.mock.js';
 import { getMockedResponder } from '../responder.mock.js';
 import { ContainerCache } from './cache.js';
+import { Versatiles } from './versatiles.js';
 import { it, describe, expect, vi } from 'vitest';
 import { MockedBucketFile } from '../bucket/bucket.mock.js';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
+import { brotliCompressSync, constants } from 'zlib';
 
 // fileURLToPath, not .pathname: the latter is percent-encoded, so any path
 // component containing a space (or other encoded character) would not resolve.
@@ -302,4 +305,78 @@ describe('VersaTiles', () => {
 			expect(response.end).toHaveBeenCalledWith(message);
 		}
 	});
+
+	describe('memory', () => {
+		const MB = 1024 * 1024;
+
+		async function requestTile(versatiles: Versatiles, block: number): Promise<void> {
+			const responder = getMockedResponder({ requestHeaders: {} });
+			await versatiles.serve(`?14/${block * 256}/0`, 'url', responder);
+			expect(responder.response.getBuffer().toString()).toBe('tile');
+		}
+
+		it('should have one limit for the tile indexes of all containers', async () => {
+			// The index of a full block takes 1 MB
+			const cache = new IndexCache(3 * MB);
+			const a = containerWithFullBlocks(3);
+			const b = containerWithFullBlocks(1);
+			const versatilesA = await Versatiles.fromReader(a.reader, 'a', cache);
+			const versatilesB = await Versatiles.fromReader(b.reader, 'b', cache);
+
+			// One container can use all of it
+			for (const block of [0, 1, 2, 0, 1, 2]) await requestTile(versatilesA, block);
+			expect(a.countIndexReads()).toBe(3);
+
+			// Another one replaces the least recently used index, which is read again
+			await requestTile(versatilesB, 0);
+			expect(cache.size).toBe(3 * MB);
+			await requestTile(versatilesA, 2);
+			expect(a.countIndexReads()).toBe(3);
+			await requestTile(versatilesA, 0);
+			expect(a.countIndexReads()).toBe(4);
+		});
+	});
 });
+
+/** A container with blocks of 256×256 tiles at zoom level 14, which share one tile index. */
+function containerWithFullBlocks(count: number): {
+	reader: VersatilesReader;
+	countIndexReads: () => number;
+} {
+	const tile = Buffer.from('tile');
+	const tileIndex = Buffer.alloc(12 * 256 * 256);
+	for (let i = 0; i < 256 * 256; i++) tileIndex.writeUInt32BE(tile.length, 12 * i + 8);
+	const compressedTileIndex = brotliCompressSync(tileIndex, {
+		params: { [constants.BROTLI_PARAM_QUALITY]: 1 },
+	});
+
+	const tileOffset = 66;
+	const tileIndexOffset = tileOffset + tile.length;
+	const blockIndex = Buffer.alloc(33 * count);
+	for (let i = 0; i < count; i++) {
+		blockIndex.writeUInt8(14, 33 * i);
+		blockIndex.writeUInt32BE(i, 33 * i + 1); // column
+		blockIndex.writeUInt8(255, 33 * i + 11); // last column in the block
+		blockIndex.writeUInt8(255, 33 * i + 12); // last row in the block
+		blockIndex.writeBigUInt64BE(BigInt(tileOffset), 33 * i + 13);
+		blockIndex.writeBigUInt64BE(BigInt(tile.length), 33 * i + 21);
+		blockIndex.writeUInt32BE(compressedTileIndex.length, 33 * i + 29);
+	}
+	const compressedBlockIndex = brotliCompressSync(blockIndex);
+
+	const header = Buffer.alloc(66);
+	header.write('versatiles_v02');
+	header.writeUInt8(0x20, 14); // mvt, uncompressed
+	header.writeBigUInt64BE(BigInt(tileIndexOffset + compressedTileIndex.length), 50);
+	header.writeBigUInt64BE(BigInt(compressedBlockIndex.length), 58);
+	const file = Buffer.concat([header, tile, compressedTileIndex, compressedBlockIndex]);
+
+	let indexReads = 0;
+	return {
+		reader: async (position, length) => {
+			if (position === tileIndexOffset) indexReads++;
+			return file.subarray(position, position + length);
+		},
+		countIndexReads: () => indexReads,
+	};
+}

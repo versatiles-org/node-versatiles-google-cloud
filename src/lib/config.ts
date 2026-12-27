@@ -12,6 +12,7 @@ export interface ConfigFile {
 	directory?: string;
 	port?: number;
 	fastRecompression?: boolean;
+	indexMemory?: number;
 	localDirectory?: string;
 	verbose?: boolean;
 	rewriteRules?: Record<string, string>;
@@ -31,6 +32,11 @@ export interface ConfigFile {
  */
 export function isValidPort(value: unknown): value is number {
 	return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 65535;
+}
+
+/** Whether a value is a limit for the tile indexes in memory, in whole megabytes. */
+export function isValidIndexMemory(value: unknown): value is number {
+	return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
 /**
@@ -170,6 +176,15 @@ function validateConfig(config: Record<string, unknown>, path: string): ConfigFi
 			throw new Error(`Config file "${path}": "fastRecompression" must be a boolean`);
 		}
 		result.fastRecompression = config.fastRecompression;
+	}
+
+	if ('indexMemory' in config) {
+		if (!isValidIndexMemory(config.indexMemory)) {
+			throw new Error(
+				`Config file "${path}": "indexMemory" must be a whole number of megabytes, 0 or more`,
+			);
+		}
+		result.indexMemory = config.indexMemory;
 	}
 
 	if ('localDirectory' in config) {

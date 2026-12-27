@@ -4,7 +4,11 @@ import { readFileSync } from 'fs';
 import { createHash } from 'crypto';
 import { ifNoneMatchMatches } from '../conditional.js';
 import { log } from '../logger.js';
-import type { Header as VersatilesHeader, Reader as VersatilesReader } from '@versatiles/container';
+import type {
+	Header as VersatilesHeader,
+	IndexCache,
+	Reader as VersatilesReader,
+} from '@versatiles/container';
 import type { Responder } from '../responder.js';
 
 // Pass the file: URL straight to readFileSync rather than its .pathname, which
@@ -40,8 +44,16 @@ export class Versatiles {
 		this.etag = etag;
 	}
 
-	public static async fromReader(reader: VersatilesReader, etag: string): Promise<Versatiles> {
-		const container = new VersatilesContainer(reader);
+	/**
+	 * @param indexCache Keeps the tile indexes in memory. Pass the same one to
+	 * several containers to give them a common limit.
+	 */
+	public static async fromReader(
+		reader: VersatilesReader,
+		etag: string,
+		indexCache?: IndexCache,
+	): Promise<Versatiles> {
+		const container = new VersatilesContainer(reader, { indexCache });
 		const header = await container.getHeader();
 		const metadata = (await container.getMetadata()) ?? '';
 		return new Versatiles(container, header, metadata, etag);

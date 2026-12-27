@@ -24,6 +24,7 @@ export interface ServerOptions {
 	bucketPrefix: string; // Prefix for objects in the bucket
 	cacheControl?: string; // Cache-Control for bucket files whose object sets none
 	fastRecompression: boolean; // Flag for fast recompression
+	indexMemory?: number; // Limit for the tile indexes of all containers together, in MB
 	localDirectory?: string; // Local directory path to use instead of GCS bucket
 	rewriteRules: Record<string, string>;
 	port: number; // Port number for the server
@@ -36,7 +37,7 @@ export interface ServerOptions {
  * @returns A promise resolving to the Express server instance.
  */
 export async function startServer(opt: ServerOptions): Promise<Server | null> {
-	const { cacheControl, port, fastRecompression, rewriteRules, verbose } = opt;
+	const { cacheControl, port, fastRecompression, indexMemory, rewriteRules, verbose } = opt;
 	let bucketPrefix = opt.bucketPrefix.replace(/^\/+|\/+$/g, '');
 	if (bucketPrefix !== '') bucketPrefix += '/';
 
@@ -51,7 +52,9 @@ export async function startServer(opt: ServerOptions): Promise<Server | null> {
 
 	// Owned by this server rather than shared module-wide, so several servers in
 	// one process (as the tests create) cannot read each other's entries.
-	const containerCache = new ContainerCache();
+	const containerCache = new ContainerCache({
+		indexMemory: indexMemory === undefined ? undefined : indexMemory * 1024 * 1024,
+	});
 
 	// Initialize the bucket based on the provided options
 	let bucket: AbstractBucket;

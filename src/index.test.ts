@@ -23,6 +23,7 @@ describe('index.ts', () => {
 		bucketPrefix: '',
 		cacheControl: undefined,
 		fastRecompression: false,
+		indexMemory: undefined,
 		localDirectory: undefined,
 		port: 8080,
 		rewriteRules: {},
@@ -197,6 +198,39 @@ describe('index.ts', () => {
 			await run('test-bucket', '--port', '3000');
 
 			expect(process.exit).toHaveBeenCalledWith(1);
+			expect(mockedStartServer).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('--index-memory', () => {
+		it('starts server with a limit for the tile indexes', async () => {
+			for (const value of [0, 512]) {
+				await run('test-bucket', '--index-memory', String(value));
+				expect(mockedStartServer).toHaveBeenLastCalledWith({
+					...defaultResults,
+					indexMemory: value,
+				});
+			}
+		});
+
+		it('overrides the config file', async () => {
+			const configPath = writeConfig('config.yaml', 'bucket: test-bucket\nindexMemory: 256\n');
+			await run('--config', configPath);
+			expect(mockedStartServer).toHaveBeenLastCalledWith({ ...defaultResults, indexMemory: 256 });
+
+			await run('--config', configPath, '--index-memory', '64');
+			expect(mockedStartServer).toHaveBeenLastCalledWith({ ...defaultResults, indexMemory: 64 });
+		});
+
+		it('exits with error for a value that is no whole number', async () => {
+			for (const value of ['', '-1', '1.5', '1e3', '128MB']) {
+				vi.mocked(process.exit).mockClear();
+				await run('test-bucket', `--index-memory=${value}`);
+				expect(process.exit).toHaveBeenCalledWith(1);
+				expect(console.error).toHaveBeenLastCalledWith(
+					expect.stringContaining('--index-memory must be a whole number of megabytes'),
+				);
+			}
 			expect(mockedStartServer).not.toHaveBeenCalled();
 		});
 	});

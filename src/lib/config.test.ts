@@ -334,6 +334,22 @@ verbose: true
 			}
 		});
 
+		it('reads indexMemory', async () => {
+			const path = writeConfig('index-memory.yaml', 'indexMemory: 256');
+			await expect(loadConfig(path)).resolves.toStrictEqual({ indexMemory: 256 });
+		});
+
+		it('throws error when indexMemory is not a whole number', async () => {
+			for (const [name, value] of [
+				['string', '"256"'],
+				['negative', '-1'],
+				['fraction', '1.5'],
+			]) {
+				const path = writeConfig(`invalid-index-memory-${name}.yaml`, `indexMemory: ${value}`);
+				await expect(loadConfig(path)).rejects.toThrow(/"indexMemory" must be a whole number/);
+			}
+		});
+
 		it('reads cacheControl', async () => {
 			const path = writeConfig('cache-control.yaml', 'cacheControl: "public, max-age=604800"');
 			await expect(loadConfig(path)).resolves.toStrictEqual({

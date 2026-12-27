@@ -1,3 +1,4 @@
+import { IndexCache } from '@versatiles/container';
 import type { Reader as VersatilesReader } from '@versatiles/container';
 import type { AbstractBucketFile } from '../bucket/index.js';
 import { StaleRevisionError } from '../bucket/index.js';
@@ -10,6 +11,14 @@ import { Versatiles } from './versatiles.js';
  * entries are evicted once this limit is exceeded.
  */
 const CONTAINER_CACHE_LIMIT = 100;
+
+/**
+ * How many bytes of tile indexes all containers together keep in memory. An
+ * index takes about 1 MB for a full block of 256×256 tiles. The default leaves
+ * room for everything else in the 512 MiB that Cloud Run gives an instance by
+ * default. An index that was dropped is read again when it is needed.
+ */
+const DEFAULT_INDEX_MEMORY = 128 * 1024 * 1024;
 
 /**
  * How long a cached container may be served before its file is checked for
@@ -27,6 +36,8 @@ export interface CachedContainer {
 
 export interface ContainerCacheOptions {
 	limit?: number;
+	/** Limit for the tile indexes of all containers together, in bytes. */
+	indexMemory?: number;
 	/** How often a cached container may be checked for replacement. */
 	refreshIntervalMs?: number;
 	/** Clock, injectable for tests. */
@@ -46,6 +57,8 @@ export class ContainerCache {
 
 	readonly #limit: number;
 
+	readonly #indexCache: IndexCache;
+
 	readonly #refreshIntervalMs: number;
 
 	readonly #now: () => number;
@@ -53,6 +66,7 @@ export class ContainerCache {
 	public constructor(options: ContainerCacheOptions | number = {}) {
 		const opts = typeof options === 'number' ? { limit: options } : options;
 		this.#limit = opts.limit ?? CONTAINER_CACHE_LIMIT;
+		this.#indexCache = new IndexCache(opts.indexMemory ?? DEFAULT_INDEX_MEMORY);
 		this.#refreshIntervalMs = opts.refreshIntervalMs ?? DEFAULT_REFRESH_INTERVAL_MS;
 		this.#now = opts.now ?? Date.now;
 	}
@@ -60,6 +74,11 @@ export class ContainerCache {
 	/** Current number of cached entries. Exposed for monitoring and testing. */
 	public get size(): number {
 		return this.#map.size;
+	}
+
+	/** Tile indexes in memory, in bytes. Exposed for monitoring and testing. */
+	public get indexMemory(): number {
+		return this.#indexCache.size;
 	}
 
 	/** Returns a cached container and marks it as most-recently-used. */
@@ -136,7 +155,11 @@ export class ContainerCache {
 	async #load(file: AbstractBucketFile): Promise<Versatiles> {
 		const metadata = await file.getMetadata();
 		const version = metadata.version;
-		const container = await Versatiles.fromReader(buildReader(file, version), metadata.etag);
+		const container = await Versatiles.fromReader(
+			buildReader(file, version),
+			metadata.etag,
+			this.#indexCache,
+		);
 
 		this.set(file.name, { container, version });
 		this.#refreshAfter.set(file.name, this.#now() + this.#refreshIntervalMs);

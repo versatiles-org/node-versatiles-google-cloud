@@ -2,7 +2,13 @@
 
 import { Command } from 'commander';
 import { startServer } from './lib/server.js';
-import { isValidCacheControl, isValidPort, loadConfig, type ConfigFile } from './lib/config.js';
+import {
+	isValidCacheControl,
+	isValidIndexMemory,
+	isValidPort,
+	loadConfig,
+	type ConfigFile,
+} from './lib/config.js';
 import { installGracefulShutdown } from './lib/shutdown.js';
 import { log } from './lib/logger.js';
 
@@ -73,6 +79,10 @@ program
 	)
 	.option('-d, --directory <prefix>', 'Set the bucket directory (prefix), e.g., "/public/".')
 	.option('-f, --fast-recompression', 'Enable faster server responses by avoiding recompression.')
+	.option(
+		'--index-memory <megabytes>',
+		'Limit the memory for the tile indexes of all containers together. Default: 128',
+	)
 	.option(
 		'-l, --local-directory <path>',
 		'Ignore bucket and use a local directory instead. Useful for local development and testing.',
@@ -162,6 +172,21 @@ program
 		const fastRecompression = (cmdOptions.fastRecompression ??
 			config.fastRecompression ??
 			false) as boolean;
+		// The config file's value was validated when it was loaded.
+		let indexMemory = config.indexMemory;
+		if (cmdOptions.indexMemory != null) {
+			const value = String(cmdOptions.indexMemory).trim();
+			// Only digits, as for the port: Number() would take "" as 0 and "1e3" as 1000.
+			indexMemory = /^\d+$/.test(value) ? Number(value) : NaN;
+			if (!isValidIndexMemory(indexMemory)) {
+				log(
+					'ERROR',
+					`Error: --index-memory must be a whole number of megabytes, 0 or more, but is "${value}".`,
+				);
+				process.exit(1);
+				return;
+			}
+		}
 		const localDirectory = (cmdOptions.localDirectory ?? config.localDirectory) as
 			string | undefined;
 		const verbose = (cmdOptions.verbose ?? config.verbose ?? false) as boolean;
@@ -225,6 +250,7 @@ program
 				bucketPrefix,
 				cacheControl,
 				fastRecompression,
+				indexMemory,
 				localDirectory,
 				port,
 				verbose,
@@ -249,6 +275,7 @@ program
 				bucketPrefix,
 				cacheControl,
 				fastRecompression,
+				indexMemory,
 				localDirectory,
 				port,
 				rewriteRules,

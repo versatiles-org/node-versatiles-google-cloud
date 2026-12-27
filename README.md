@@ -301,7 +301,11 @@ vary: accept-encoding
 
 ## Container caching
 
-Serving a tile requires the container's header and tile index, so re-reading them on every request would add several round trips to the bucket. Instead each container is parsed once and kept in memory — up to 100 of them, least-recently-used first — and only the tile bytes themselves are fetched per request.
+Serving a tile requires the container's header and tile index, so re-reading them on every request would add several round trips to the bucket. Instead each container is parsed once and kept in memory — up to 100 of them, least-recently-used first — and usually only the tile bytes themselves are fetched per request.
+
+Tile indexes are loaded when they are needed. All containers together keep up to 128 MB of them, enough for 128 full blocks of 256×256 tiles, and the least recently used ones are dropped beyond that. Reading a dropped index again takes one more request to the bucket.
+
+`--index-memory`, or `indexMemory` in the configuration file, sets another limit in megabytes. A higher one is worth it for large containers that are requested all over the world, if the instance has the memory: Cloud Run gives it 512 MiB by default and stops it when it uses more. The limit covers only the tile indexes, so leave room for everything else.
 
 ### Replacing a container is safe
 
@@ -412,18 +416,19 @@ When using `extends`:
 
 ### Configuration options
 
-| Option              | Type    | Description                                                                       |
-| ------------------- | ------- | --------------------------------------------------------------------------------- |
-| `bucket`            | string  | Name of the Google Cloud Storage bucket                                           |
-| `baseUrl`           | string  | Public base URL                                                                   |
-| `cacheControl`      | string  | `Cache-Control` for bucket files whose object sets none (see [Caching](#caching)) |
-| `directory`         | string  | Bucket directory prefix                                                           |
-| `port`              | integer | Server port (default: 8080)                                                       |
-| `fastRecompression` | boolean | Enable fast recompression mode                                                    |
-| `localDirectory`    | string  | Use local directory instead of bucket                                             |
-| `verbose`           | boolean | Enable verbose logging                                                            |
-| `rewriteRules`      | object  | Object mapping source paths to target paths                                       |
-| `extends`           | string  | Path to parent configuration file to inherit                                      |
+| Option              | Type    | Description                                                                               |
+| ------------------- | ------- | ----------------------------------------------------------------------------------------- |
+| `bucket`            | string  | Name of the Google Cloud Storage bucket                                                   |
+| `baseUrl`           | string  | Public base URL                                                                           |
+| `cacheControl`      | string  | `Cache-Control` for bucket files whose object sets none (see [Caching](#caching))         |
+| `directory`         | string  | Bucket directory prefix                                                                   |
+| `port`              | integer | Server port (default: 8080)                                                               |
+| `fastRecompression` | boolean | Enable fast recompression mode                                                            |
+| `indexMemory`       | integer | Memory for tile indexes in MB, default: 128 (see [Container caching](#container-caching)) |
+| `localDirectory`    | string  | Use local directory instead of bucket                                                     |
+| `verbose`           | boolean | Enable verbose logging                                                                    |
+| `rewriteRules`      | object  | Object mapping source paths to target paths                                               |
+| `extends`           | string  | Path to parent configuration file to inherit                                              |
 
 > [!NOTE]
 > When using `--config`, the bucket name can be omitted from the command line if it's specified in the config file. The bucket is only required if `localDirectory` is not set.
@@ -483,6 +488,8 @@ Options:
                                   "/public/".
   -f, --fast-recompression        Enable faster server responses by avoiding
                                   recompression.
+  --index-memory <megabytes>      Limit the memory for the tile indexes of all
+                                  containers together. Default: 128
   -l, --local-directory <path>    Ignore bucket and use a local directory
                                   instead. Useful for local development and
                                   testing.

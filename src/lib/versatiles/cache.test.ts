@@ -276,6 +276,27 @@ describe('ContainerCache', () => {
 		expect(cache.size).toBe(1);
 	});
 
+	it('limits the tile indexes of all containers together', async () => {
+		const requestTile = async (cache: ContainerCache, name: string): Promise<void> => {
+			const file = new MockedBucketFile({ name, filename: CONTAINER });
+			const container = await cache.getVersatiles(file);
+			await container.serve('?13/1870/2252', 'url', getMockedResponder());
+		};
+
+		const cache = new ContainerCache();
+		await requestTile(cache, 'a');
+		const size = cache.indexMemory;
+		expect(size).toBeGreaterThan(0);
+		await requestTile(cache, 'b');
+		expect(cache.indexMemory).toBe(2 * size);
+
+		const small = new ContainerCache({ indexMemory: size });
+		await requestTile(small, 'a');
+		await requestTile(small, 'b');
+		expect(small.size).toBe(2);
+		expect(small.indexMemory).toBe(size);
+	});
+
 	it('evicts the least-recently-used entry beyond the limit', () => {
 		const cache = new ContainerCache({ limit: 3 });
 		cache.set('a', fake('a'));
